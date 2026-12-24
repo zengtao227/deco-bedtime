@@ -8,6 +8,7 @@ from waitress import serve
 from deco_bedtime.access import ALERT_AFTER_FAILURES, AccessControl
 from deco_bedtime.alerting import send_telegram_message
 from deco_bedtime.config import Config, load_config
+from deco_bedtime.deco_app import DecoApp
 from deco_bedtime.router import DecoRouter
 from deco_bedtime.storage import init_db
 from deco_bedtime.web import create_app
@@ -67,9 +68,15 @@ def main() -> None:
     config = load_config()
     init_db(config.db_path)
     router = DecoRouter(config.deco_host, config.deco_username, config.deco_password)
+    app_channel = DecoApp(
+        config.deco_host,
+        config.tplink_email,
+        config.tplink_password,
+        config.deco_ssh_fingerprint,
+    )
     control = AccessControl(
         config.db_path,
-        set_blocked=router.set_blocked,
+        set_blocked=app_channel.set_blocked,
         alert=lambda text: _alert(config, text),
         zone=config.timezone,
         protected_macs=config.protected_macs,

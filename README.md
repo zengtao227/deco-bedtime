@@ -13,15 +13,18 @@ Bedtime schedules for kids' devices on TP-Link Deco mesh Wi-Fi: per-weekday and 
 
 ## 原理和限制
 
-用路由器密码登录 Deco 的本地管理接口，到点把设备的 Wi-Fi 地址（MAC）加入黑名单，到点再移除。
+到点用 Deco App 的通道（主路由 20001 端口的 SSH，TP-Link 账号登录）把设备的 Wi-Fi 地址（MAC）拉黑，到点再解除。在线设备列表从本地管理接口读。
 
-- 这是**非官方接口**，固件升级后可能失效。部分型号或固件可能只把设备列进名单、并不真的断网。第一次用请在设备上亲自确认打不开网页。
+- 这是**非官方接口**，固件升级后可能失效。第一次用请在设备上亲自确认打不开网页。
+- 不用本地网页接口拉黑：实测它只把设备写进名单，设备仍能上网。
+- **恢复后，手机可能要手动点一下 Wi-Fi 才会重新连上**：实测安卓手机被拉黑后会把这个网络标成“已停用”。
+- TP-Link 账号登录被拒后，程序不再重试，以免锁住账号；改好后重启容器。
 - 只管家里的 Wi-Fi，不锁屏，也管不到手机流量和别人的热点。被断网的设备连家里局域网也用不了。
 - 认的是 MAC，不是 IP，**不需要做地址预留**。但要在设备的 Wi-Fi 设置里把“私有地址 / 随机 MAC”改成固定，地址一变就管不住了。
 - 停用期间服务如果坏了，设备会一直断着。这时用 Deco App 手动解除拉黑。
 - Deco 同一时间只认一个管理会话。本服务只在状态变化和打开“添加设备”页时登录，冲突时自动重试。
 
-开发时用的是 Deco X50-5G：**2026-12-24 实测，目前的版本不能真正断网**：本地网页接口只把设备写进黑名单，设备仍能上网，而 Deco App 里的拉黑有效。正在改用 App 的通道，改好之前请不要依赖它。
+开发时用的是 Deco X50-5G，断网和解除已在手机上确认。其他型号没有试过。
 
 ## 部署
 
@@ -34,6 +37,12 @@ docker compose up -d --build
 ```
 
 然后用手机打开 `http://<机器的局域网地址>:8092/`，登录后点“添加设备”。新设备的定时默认关闭，设好时间再打开。
+
+`DECO_SSH_FINGERPRINT` 用下面的命令读取，填 `SHA256:` 后面那一段：
+
+```bash
+ssh-keyscan -p 20001 <Deco 主路由的局域网地址> 2>/dev/null | ssh-keygen -lf -
+```
 
 `PROTECTED_MACS` 一定要填运行本服务的机器自己的 MAC，免得误把它断掉。
 
@@ -56,6 +65,6 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 
 ## 许可证
 
-[GPL-3.0-or-later](LICENSE)。依赖的 [tplinkrouterc6u](https://github.com/AlexandrErohin/TP-Link-Archer-C6U) 使用同一许可证。
+[GPL-3.0-or-later](LICENSE)。App 通道的报文格式参考 [pydeco-tmp](https://github.com/mthsg/pydeco-tmp)（MIT）。依赖的 [tplinkrouterc6u](https://github.com/AlexandrErohin/TP-Link-Archer-C6U) 使用同一许可证。
 
 与 TP-Link 没有关联。

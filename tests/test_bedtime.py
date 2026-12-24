@@ -167,37 +167,6 @@ def test_failure_retries_and_alerts_once(setup):
     assert control.device(ANNA)["status"]["blocked"] and not control.device(ANNA)["status"]["pending"]
 
 
-@pytest.mark.parametrize(
-    "start,want,writes", [(False, True, 1), (True, False, 1), (True, True, 0)]
-)
-def test_router_write_touches_only_this_mac_and_is_confirmed(start, want, writes):
-    listed = {"on": start}
-    sent = []
-
-    def reply(path, body):
-        data = json.loads(body)
-        if data["operation"] == "list":
-            return {"client_list": [{"mac": ANNA}] if listed["on"] else {}}
-        sent.append(data)
-        listed["on"] = data["operation"] == "block"
-
-    with patch.object(router_module, "TPLinkDecoClient") as client:
-        client.return_value.request.side_effect = reply
-        router_module.DecoRouter("h", "u", "p").set_blocked(ANNA, "pad", want)
-        client.return_value.logout.assert_called_once()
-    assert len(sent) == writes
-    for item in sent:
-        entries = item["params"]["client_list"]
-        assert len(entries) == 1 and ANNA in str(entries)
-
-
-def test_unconfirmed_write_raises():
-    with patch.object(router_module, "TPLinkDecoClient") as client:
-        client.return_value.request.return_value = {"client_list": {}}
-        with pytest.raises(RuntimeError):
-            router_module.DecoRouter("h", "u", "p").set_blocked(ANNA, "pad", True)
-
-
 def test_online_devices_skips_offline_and_decodes_names():
     items = [
         {"mac": ANNA.replace("-", ":").lower(), "name": "5bmz5p2/", "online": True},
@@ -407,6 +376,7 @@ def test_worker_survives_errors_and_reports_stale():
 
 
 def test_config_requires_password_and_normalizes(monkeypatch):
+    monkeypatch.setenv("TPLINK_EMAIL", "a@example.com")
     monkeypatch.setenv("DECO_HOST", "https://router")
     monkeypatch.setenv("DECO_PASSWORD", "x")
     monkeypatch.delenv("ADMIN_PASSWORD", raising=False)

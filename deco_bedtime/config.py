@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo
 
 MIN_PASSWORD_LENGTH = 6
@@ -11,6 +11,9 @@ class Config:
     deco_username: str
     deco_password: str
     admin_password: str
+    tplink_email: str
+    tplink_password: str = field(repr=False)
+    deco_ssh_fingerprint: str
     timezone: ZoneInfo
     db_path: str
     url_prefix: str
@@ -27,7 +30,7 @@ def load_config() -> Config:
     env = os.environ
     missing = [
         name
-        for name in ("DECO_HOST", "DECO_PASSWORD", "ADMIN_PASSWORD")
+        for name in ("DECO_HOST", "DECO_PASSWORD", "TPLINK_EMAIL", "ADMIN_PASSWORD")
         if not env.get(name)
     ]
     if missing:
@@ -40,6 +43,9 @@ def load_config() -> Config:
         deco_username=env.get("DECO_USERNAME") or "admin",
         deco_password=env["DECO_PASSWORD"],
         admin_password=env["ADMIN_PASSWORD"],
+        tplink_email=env["TPLINK_EMAIL"],
+        tplink_password=env.get("TPLINK_PASSWORD") or env["DECO_PASSWORD"],
+        deco_ssh_fingerprint=env.get("DECO_SSH_FINGERPRINT", ""),
         timezone=ZoneInfo(env.get("TIMEZONE") or "UTC"),
         db_path=env.get("DB_PATH") or "/data/deco_bedtime.sqlite3",
         url_prefix=f"/{prefix}" if prefix else "",
