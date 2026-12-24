@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+<header><h1>{{ person }} 的假期</h1><a href="{{ url_for('pages.home') }}">返回</a></header>
+{% if message %}<div class="message" role="alert">{{ message }}</div>{% endif %}
+<form method="post" action="{{ url_for('pages.holiday', person=person) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="pair even">
+    <label class="field">放假第一天<input type="date" name="first" value="{{ holiday.first if holiday }}" required></label>
+    <label class="field">放假最后一天<input type="date" name="last" value="{{ holiday.last if holiday }}" required></label>
+    <label class="field">晚上停用<input type="time" name="stop" value="{{ holiday.stop if holiday else '23:30' }}" required></label>
+    <label class="field">早上恢复<input type="time" name="resume" value="{{ holiday.resume if holiday else '06:00' }}" required></label>
+  </div>
+  <button class="primary">保存</button>
+  <p class="muted" style="margin:10px 0 18px">对 {{ person }} 的所有设备生效。最后一天的晚上按平时的时间，因为第二天要上学。</p>
+</form>
+{% if holiday %}<form method="post" action="{{ url_for('pages.holiday', person=person) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button name="action" value="clear">取消这段假期</button>
+</form>{% endif %}
+{% endblock %}

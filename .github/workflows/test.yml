@@ -1,0 +1,29 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start with dummy settings and check the pages
+        run: |
+          printf 'DECO_HOST=https://127.0.0.1:9\nDECO_PASSWORD=dummy\nADMIN_PASSWORD=dummy-pass\nTIMEZONE=Europe/Berlin\nURL_PREFIX=/kids\n' > .env
+          docker compose up -d --build
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:8092/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8092/health
+          curl -fsS http://127.0.0.1:8092/kids | grep -q 家长密码
+          curl -fsS -o /dev/null http://127.0.0.1:8092/kids/icon-192.png
+          docker compose logs

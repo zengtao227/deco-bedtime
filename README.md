@@ -1,0 +1,61 @@
+# deco-bedtime
+
+Bedtime schedules for kids' devices on TP-Link Deco mesh Wi-Fi: per-weekday and holiday times, set from your phone, self-hosted, no subscription. The interface is in Chinese.
+
+给 TP-Link Deco 用的“上网时间”：按孩子、按星期几设定每台设备几点断网、几点恢复，在手机网页上操作，自己部署，不需要订阅。
+
+## 能做什么
+
+- 每台设备周一到周日各设一个停用和恢复时间，可以跨过午夜
+- 按孩子设假期：放假期间用另一套时间，过完自动回到平时
+- 立刻断网、立刻恢复、延长 30 分钟
+- 按孩子分组显示；可以“添加到主屏幕”，像 App 一样打开
+
+## 原理和限制
+
+用路由器密码登录 Deco 的本地管理接口，到点把设备的 Wi-Fi 地址（MAC）加入黑名单，到点再移除。
+
+- 这是**非官方接口**，固件升级后可能失效。部分型号或固件可能只把设备列进名单、并不真的断网。第一次用请在设备上亲自确认打不开网页。
+- 只管家里的 Wi-Fi，不锁屏，也管不到手机流量和别人的热点。被断网的设备连家里局域网也用不了。
+- 认的是 MAC，不是 IP，**不需要做地址预留**。但要在设备的 Wi-Fi 设置里把“私有地址 / 随机 MAC”改成固定，地址一变就管不住了。
+- 停用期间服务如果坏了，设备会一直断着。这时用 Deco App 手动解除拉黑。
+- Deco 同一时间只认一个管理会话。本服务只在状态变化和打开“添加设备”页时登录，冲突时自动重试。
+
+开发时用的是 Deco X50-5G：拉黑后设备会从在线列表消失，解除后恢复；是否在各种情况下都真正断网，还在实际使用中确认。其他型号没有试过。
+
+## 部署
+
+需要一台一直开着、和 Deco 在同一局域网的机器（NAS、树莓派等），装好 Docker。
+
+```bash
+cp .env.example .env    # 填好密码、时区、监听地址和 PROTECTED_MACS
+chmod 600 .env
+docker compose up -d --build
+```
+
+然后用手机打开 `http://<机器的局域网地址>:8092/`，登录后点“添加设备”。新设备的定时默认关闭，设好时间再打开。
+
+`PROTECTED_MACS` 一定要填运行本服务的机器自己的 MAC，免得误把它断掉。
+
+### 在外面使用
+
+不要把端口直接开放到互联网。可以用 [Tailscale Serve](https://tailscale.com/kb/1312/serve) 这类私人网络。只想转发一个子路径时，设置 `URL_PREFIX`。
+
+## 安全
+
+- 家长密码连续输错会拉长等待，最多 30 秒；所有修改都要登录并校验 CSRF 令牌
+- 局域网内默认是 HTTP，密码会明文经过家里的网络；介意的话放到 HTTPS 反向代理后面
+- 设备名称、地址和时间表只存在本机的 SQLite 里
+
+## 开发
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+```
+
+## 许可证
+
+[GPL-3.0-or-later](LICENSE)。依赖的 [tplinkrouterc6u](https://github.com/AlexandrErohin/TP-Link-Archer-C6U) 使用同一许可证。
+
+与 TP-Link 没有关联。

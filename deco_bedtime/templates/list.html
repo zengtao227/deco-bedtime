@@ -1,0 +1,58 @@
+{% extends "base.html" %}{% block body %}
+<header><h1>上网时间</h1><a href="{{ url_for('pages.add') }}">添加设备</a></header>
+{% if message %}<div class="message" role="alert">{{ message }}</div>{% endif %}
+{% if groups %}
+<nav class="people" aria-label="选择孩子">
+  {% for person, items in groups.items() %}{% set off = items|selectattr("status.wanted")|list|length %}
+  <a href="{{ url_for('pages.home', who=person) }}" {{ 'aria-current=page' if person == who }}>{{ person }}
+    <small>{% if off == 0 %}{{ items|length }} 台都能上网{% elif off == items|length %}{{ off }} 台都断网了{% else %}{{ off }} 台断网，{{ items|length - off }} 台能上网{% endif %}</small></a>
+  {% endfor %}
+</nav>
+{% if has_holiday_page %}<p class="holiday">
+  {% if holiday %}<span>假期 {{ holiday.first[5:] }} 到 {{ holiday.last[5:] }}：{{ holiday.stop }} 停，{{ holiday.resume }} 恢复</span>{% else %}<span>现在用平时的时间</span>{% endif %}
+  <a href="{{ url_for('pages.holiday', person=who) }}">{{ "改假期" if holiday else "设假期" }}</a></p>{% endif %}
+<ul class="devices">
+  {% for device in groups[who] %}{% set status = device.status %}{% set until = describe(status.until) %}
+  <li>
+    <form method="post" action="{{ url_for('pages.action', mac=device.mac) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="row">
+        <div class="device"><strong>{{ device.name }}</strong>
+          {% if status.failed %}<p class="muted problem" role="status">{{ "断网" if status.wanted else "恢复" }}没成功，正在重试。着急请用 Deco App</p>
+          {% elif status.pending %}<p class="muted" role="status">正在{{ "断网" if status.wanted else "恢复" }}…</p>
+          {% else %}<p class="muted" role="status">{{ "已断网" if status.blocked else "能上网" }}，
+            {%- if until and status.override %}{{ until }} 起按时间表
+            {%- elif until %}{{ until }} {{ "恢复" if status.blocked else "断网" }}
+            {%- elif status.blocked %}要你手动打开
+            {%- else %}定时没开{% endif %}</p>{% endif %}
+        </div>
+        <button class="switch" name="action" value="{{ 'allow' if status.wanted else 'block' }}" role="switch"
+          aria-checked="{{ 'false' if status.wanted else 'true' }}" aria-label="{{ device.name }} 上网"></button>
+      </div>
+      <div class="more">
+        <a href="{{ url_for('pages.device', mac=device.mac) }}">改时间和名称</a>
+        {% if device.schedule.enabled and not (status.override and status.override.block) %}<button name="action" value="extend">延长 30 分钟</button>{% endif %}
+      </div>
+    </form>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p>还没有设备。先<a href="{{ url_for('pages.add') }}">添加一台</a>。</p>{% endif %}
+<script>
+const shown = { {%- for d in devices %}{{ d.mac|tojson }}: {{ {"blocked": d.status.blocked, "pending": d.status.pending, "failed": d.status.failed}|tojson }},{% endfor -%} };
+const pending = Object.values(shown).some(state => state.pending);
+async function refresh() {
+  if (document.hidden) return;
+  try {
+    const reply = await fetch({{ url_for('pages.status')|tojson }});
+    if (!reply.ok) return;
+    const now = await reply.json();
+    const same = Object.keys(now).length === Object.keys(shown).length && Object.keys(now).every(mac =>
+      shown[mac] && Object.keys(now[mac]).every(key => shown[mac][key] === now[mac][key]));
+    if (!same) location.replace({{ url_for('pages.home')|tojson }});
+  } catch (error) { /* 手机暂时离线，下次再试 */ }
+}
+setInterval(refresh, pending ? 2000 : 15000);
+document.addEventListener('visibilitychange', refresh);
+</script>
+{% endblock %}

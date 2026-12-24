@@ -1,0 +1,31 @@
+{% extends "base.html" %}{% block body %}
+<header><h1>{{ device.name }}</h1><a href="{{ url_for('pages.home') }}">返回</a></header>
+{% if message %}<div class="message" role="alert">{{ message }}</div>{% endif %}
+<form method="post" action="{{ url_for('pages.save', mac=device.mac) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="pair">
+    <label class="field">设备名称
+      <input type="text" name="name" value="{{ device.name }}" maxlength="40" required></label>
+    <label class="field">属于谁
+      <input type="text" name="person" value="{{ device.person }}" maxlength="20" list="people"></label>
+  </div>
+  <datalist id="people">{% for person in people %}<option value="{{ person }}">{% endfor %}</datalist>
+  <div class="week">
+    <label class="master"><span>按时间表自动断网</span><input type="checkbox" name="enabled" {{ "checked" if device.schedule.enabled }}></label>
+    <div class="day muted"><span>晚上</span><span>停用</span><span>恢复</span></div>
+    {% for day in device.schedule.days %}{% set i = loop.index0 %}
+    <div class="day">
+      <label><input type="checkbox" name="on{{ i }}" {{ "checked" if day.on }}>{{ day_names[i] }}</label>
+      <input type="time" name="stop{{ i }}" value="{{ day.stop }}" aria-label="{{ day_names[i] }}停用时间" required>
+      <input type="time" name="resume{{ i }}" value="{{ day.resume }}" aria-label="{{ day_names[i] }}恢复时间" required>
+    </div>{% endfor %}
+    <p class="muted">恢复时间比停用时间早，就是第二天早上恢复。</p>
+  </div>
+  <div class="save"><button class="primary">保存</button></div>
+</form>
+<form method="post" action="{{ url_for('pages.remove', mac=device.mac) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button>不再管理这台设备</button>
+  <p class="muted">会先恢复上网，再从列表里去掉。设备地址 {{ device.mac }}</p>
+</form>
+{% endblock %}

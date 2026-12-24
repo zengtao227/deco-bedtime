@@ -1,0 +1,347 @@
+"""手机网页。所有地址都在 url_prefix 下，方便反向代理只转发这一段。"""
+
+import hashlib
+import hmac
+import logging
+import secrets
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from flask import (
+    Blueprint,
+    Flask,
+    Response,
+    abort,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
+
+from deco_bedtime.access import AccessControl
+from deco_bedtime.storage import get_setting, set_setting
+
+DAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+MAX_LOGIN_DELAY_SECONDS = 30.0
+
+logger = logging.getLogger("deco_bedtime")
+
+
+class LoginThrottle:
+    """连续输错就拉长等待，最多 30 秒。
+
+    全局计数，不按来源 IP：Docker 和反向代理会让来源地址不可靠。只延迟、不锁死，
+    免得孩子故意输错把家长关在门外；已登录的手机不受影响。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._failures = 0
+        self._next_allowed = 0.0
+
+    def attempt(self, supplied: str, expected: str) -> bool | None:
+        """True 通过，False 密码错，None 表示还在等待期、没有检查密码。"""
+        with self._lock:
+            now = time.monotonic()
+            if now < self._next_allowed:
+                return None
+            if hmac.compare_digest(supplied.encode(), expected.encode()):
+                self._failures = 0
+                return True
+            self._failures += 1
+            self._next_allowed = now + min(
+                2.0 ** min(self._failures, 10), MAX_LOGIN_DELAY_SECONDS
+            )
+            return False
+
+
+def _secret_key(db_path: str) -> str:
+    # 存进数据库，重建容器后手机不用重新登录。
+    key = get_setting(db_path, "web_secret_key")
+    if key is None:
+        key = secrets.token_hex(32)
+        set_setting(db_path, "web_secret_key", key)
+    return key
+
+
+def _describe(timestamp: float | None, zone: ZoneInfo) -> str:
+    if timestamp is None:
+        return ""
+    moment = datetime.fromtimestamp(timestamp, zone)
+    today = datetime.now(zone).date()
+    names = {today: "今天", today + timedelta(days=1): "明天"}
+    day = names.get(moment.date(), DAY_NAMES[moment.weekday()])
+    return f"{day} {moment:%H:%M}"
+
+
+def _current_holiday(holiday: dict | None, zone: ZoneInfo) -> dict | None:
+    """已经过完的假期不再显示。"""
+    today = datetime.now(zone).date().isoformat()
+    return holiday if holiday and holiday["last"] >= today else None
+
+
+def create_app(
+    control: AccessControl,
+    online_devices: Callable[[], list[dict]],
+    password: str,
+    url_prefix: str = "",
+) -> Flask:
+    app = Flask(__name__)
+    # 首页带不带结尾斜杠都直接响应，不跳转：反向代理后面跳转地址会变错。
+    app.url_map.strict_slashes = False
+    pages = Blueprint("pages", __name__, url_prefix=url_prefix or None)
+    app.secret_key = _secret_key(control.db_path)
+    app.config.update(
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        PERMANENT_SESSION_LIFETIME=timedelta(days=365),
+    )
+    # 登录状态绑定当前密码：换密码后，所有旧登录立即失效。
+    login_mark = hmac.new(
+        app.secret_key.encode(), password.encode(), hashlib.sha256
+    ).hexdigest()
+    throttle = LoginThrottle()
+
+    def logged_in() -> bool:
+        return hmac.compare_digest(str(session.get("login", "")), login_mark)
+
+    def require_login_and_token() -> None:
+        token = str(session.get("csrf", ""))
+        if not logged_in() or not token:
+            abort(403)
+        if not hmac.compare_digest(request.form.get("csrf", "").encode(), token.encode()):
+            abort(403)
+
+    def find(mac: str) -> dict:
+        device = control.device(mac)
+        if device is None:
+            abort(404)
+        return device
+
+    def render(template: str, message: str = "", **values) -> tuple[str, int]:
+        html = render_template(
+            template,
+            csrf=session["csrf"],
+            message=message,
+            describe=lambda moment: _describe(moment, control.zone),
+            **values,
+        )
+        return html, 400 if message else 200
+
+    def list_page(message: str = "") -> tuple[str, int]:
+        devices = control.devices()
+        groups: dict[str, list[dict]] = {}
+        for device in sorted(devices, key=lambda item: item["person"] == ""):
+            groups.setdefault(device["person"] or "其他", []).append(device)
+        who = request.args.get("who") or session.get("who")
+        if who not in groups:
+            who = next(iter(groups), "")
+        session["who"] = who
+        return render(
+            "list.html",
+            message,
+            devices=devices,
+            groups=groups,
+            who=who,
+            holiday=_current_holiday(control.holidays().get(who), control.zone),
+            has_holiday_page=who in people(),
+        )
+
+    def holiday_page(person: str, message: str = "") -> tuple[str, int]:
+        if person not in people():
+            abort(404)
+        return render(
+            "holiday.html",
+            message,
+            person=person,
+            holiday=_current_holiday(control.holidays().get(person), control.zone),
+        )
+
+    def people() -> list[str]:
+        return sorted({item["person"] for item in control.devices()} - {""})
+
+    def device_page(mac: str, message: str = "") -> tuple[str, int]:
+        return render(
+            "device.html",
+            message,
+            device=find(mac),
+            day_names=DAY_NAMES,
+            people=people(),
+        )
+
+    def add_page(message: str = "") -> tuple[str, int]:
+        try:
+            candidates = control.candidates(online_devices())
+        except Exception as error:
+            # 异常消息可能带有登录令牌，只记类型。
+            logger.error("读取在线设备失败 exception_type=%s", type(error).__name__)
+            candidates = []
+            message = message or "没连上 Deco，稍等几秒再打开这一页"
+        return render(
+            "add.html",
+            message,
+            candidates=candidates,
+            people=people(),
+            who=session.get("who", ""),
+        )
+
+    @pages.after_request
+    def security_headers(response: Response) -> Response:
+        response.headers["X-Frame-Options"] = "DENY"
+        if request.endpoint != "pages.icon":
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @pages.get("/")
+    def home():
+        if not logged_in():
+            return render_template("login.html", message="")
+        return list_page()
+
+    @pages.post("/login")
+    def login():
+        result = throttle.attempt(request.form.get("password", ""), password)
+        if result:
+            session.clear()
+            session.permanent = True
+            session["login"] = login_mark
+            session["csrf"] = secrets.token_hex(16)
+            return redirect(url_for("pages.home"), 303)
+        message = "输错次数较多，请等半分钟再试" if result is None else "密码不对"
+        return render_template("login.html", message=message), (
+            429 if result is None else 401
+        )
+
+    @pages.get("/status")
+    def status():
+        if not logged_in():
+            abort(403)
+        return jsonify(
+            {
+                device["mac"]: {
+                    key: device["status"][key] for key in ("blocked", "pending", "failed")
+                }
+                for device in control.devices()
+            }
+        )
+
+    @pages.get("/add")
+    def add_form():
+        return add_page() if logged_in() else redirect(url_for("pages.home"), 303)
+
+    @pages.post("/add")
+    def add():
+        require_login_and_token()
+        mac = request.form.get("mac", "")
+        try:
+            control.add(
+                mac, request.form.get("name", ""), request.form.get("person", "")
+            )
+        except ValueError as error:
+            return add_page(str(error))
+        return redirect(url_for("pages.device", mac=mac), 303)
+
+    @pages.get("/holiday/<person>")
+    def holiday(person: str):
+        return holiday_page(person) if logged_in() else redirect(url_for("pages.home"), 303)
+
+    @pages.post("/holiday/<person>")
+    def save_holiday(person: str):
+        require_login_and_token()
+        if person not in people():
+            abort(404)
+        holiday = None
+        if request.form.get("action") != "clear":
+            holiday = {
+                key: request.form.get(key, "")
+                for key in ("first", "last", "stop", "resume")
+            }
+        try:
+            control.save_holiday(person, holiday)
+        except ValueError as error:
+            return holiday_page(person, f"没有保存：{error}")
+        return redirect(url_for("pages.home"), 303)
+
+    @pages.get("/device/<mac>")
+    def device(mac: str):
+        return device_page(mac) if logged_in() else redirect(url_for("pages.home"), 303)
+
+    @pages.post("/device/<mac>/action")
+    def action(mac: str):
+        require_login_and_token()
+        actions = {
+            "block": control.block_now,
+            "allow": control.allow_now,
+            "extend": control.extend,
+        }
+        action = actions.get(request.form.get("action", ""))
+        if action is None:
+            abort(400)
+        try:
+            action(find(mac))
+        except ValueError as error:
+            return list_page(str(error))
+        return redirect(url_for("pages.home"), 303)
+
+    @pages.post("/device/<mac>/save")
+    def save(mac: str):
+        require_login_and_token()
+        find(mac)
+        form = request.form
+        schedule = {
+            "enabled": "enabled" in form,
+            "days": [
+                {
+                    "on": f"on{day}" in form,
+                    "stop": form.get(f"stop{day}", ""),
+                    "resume": form.get(f"resume{day}", ""),
+                }
+                for day in range(7)
+            ],
+        }
+        try:
+            control.save(
+                mac, form.get("name", ""), schedule, form.get("person", "")
+            )
+        except ValueError as error:
+            return device_page(mac, f"没有保存：{error}")
+        return redirect(url_for("pages.home"), 303)
+
+    @pages.post("/device/<mac>/remove")
+    def remove(mac: str):
+        require_login_and_token()
+        find(mac)
+        control.remove(mac)
+        return redirect(url_for("pages.home"), 303)
+
+    @pages.get("/manifest.json")
+    def manifest():
+        return jsonify(
+            {
+                "name": "上网时间",
+                "short_name": "上网时间",
+                "start_url": url_for("pages.home"),
+                "scope": url_for("pages.home"),
+                "display": "standalone",
+                "background_color": "#1b1f3b",
+                "theme_color": "#1b1f3b",
+                "icons": [
+                    {"src": url_for("pages.icon", size=size), "sizes": f"{size}x{size}",
+                     "type": "image/png", "purpose": "any maskable"}
+                    for size in (192, 512)
+                ],
+            }
+        )
+
+    @pages.get("/icon-<int:size>.png")
+    def icon(size: int):
+        return send_from_directory(app.static_folder, f"icon-{size}.png")
+
+    app.register_blueprint(pages)
+    return app

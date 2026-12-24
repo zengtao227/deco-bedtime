@@ -1,0 +1,53 @@
+import os
+from dataclasses import dataclass
+from zoneinfo import ZoneInfo
+
+MIN_PASSWORD_LENGTH = 6
+
+
+@dataclass(frozen=True)
+class Config:
+    deco_host: str
+    deco_username: str
+    deco_password: str
+    admin_password: str
+    timezone: ZoneInfo
+    db_path: str
+    url_prefix: str
+    protected_macs: frozenset[str]
+    telegram_bot_token: str
+    telegram_chat_id: str
+
+
+def normalize_mac(mac: str) -> str:
+    return mac.strip().upper().replace(":", "-")
+
+
+def load_config() -> Config:
+    env = os.environ
+    missing = [
+        name
+        for name in ("DECO_HOST", "DECO_PASSWORD", "ADMIN_PASSWORD")
+        if not env.get(name)
+    ]
+    if missing:
+        raise RuntimeError(f"缺少必需的环境变量: {', '.join(missing)}")
+    if len(env["ADMIN_PASSWORD"]) < MIN_PASSWORD_LENGTH:
+        raise RuntimeError(f"ADMIN_PASSWORD 至少 {MIN_PASSWORD_LENGTH} 位")
+    prefix = env.get("URL_PREFIX", "").strip("/")
+    return Config(
+        deco_host=env["DECO_HOST"],
+        deco_username=env.get("DECO_USERNAME") or "admin",
+        deco_password=env["DECO_PASSWORD"],
+        admin_password=env["ADMIN_PASSWORD"],
+        timezone=ZoneInfo(env.get("TIMEZONE") or "UTC"),
+        db_path=env.get("DB_PATH") or "/data/deco_bedtime.sqlite3",
+        url_prefix=f"/{prefix}" if prefix else "",
+        protected_macs=frozenset(
+            normalize_mac(mac)
+            for mac in env.get("PROTECTED_MACS", "").split(",")
+            if mac.strip()
+        ),
+        telegram_bot_token=env.get("TELEGRAM_BOT_TOKEN", ""),
+        telegram_chat_id=env.get("TELEGRAM_CHAT_ID", ""),
+    )
