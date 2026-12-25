@@ -303,7 +303,9 @@ def test_devices_are_grouped_by_person_and_choice_is_remembered(web):
     assert client.get("/?who=nobody").status_code == 200
 
 
-HOLIDAY = {"first": "2027-02-06", "last": "2027-02-21", "stop": "23:30", "resume": "06:00"}
+PERIOD = {"first": "2027-02-06", "last": "2027-02-21", "name": "Winter"}
+MONDAY_OFF = {"first": "2027-05-17", "last": "2027-05-17", "name": ""}
+HOLIDAY = {"stop": "23:30", "resume": "06:00", "periods": [PERIOD, MONDAY_OFF]}
 
 
 @pytest.mark.parametrize(
@@ -318,6 +320,8 @@ HOLIDAY = {"first": "2027-02-06", "last": "2027-02-21", "stop": "23:30", "resume
         ("2027-02-21T06:00", False),  # 周六晚原本 06:30 / 07:00 才恢复
         ("2027-02-21T23:00", True),  # 最后一晚回到平时
         ("2027-02-22T06:59", True),
+        ("2027-05-16T23:15", False),  # 单独一天假：前一晚放宽
+        ("2027-05-17T23:15", True),
     ],
 )
 def test_holiday_replaces_weekday_times_until_last_evening(when, blocked):
@@ -326,21 +330,28 @@ def test_holiday_replaces_weekday_times_until_last_evening(when, blocked):
 
 def test_holiday_covers_only_that_persons_devices(web):
     client, control = web
-    holiday = HOLIDAY | {"first": "2026-12-21", "last": "2026-12-28"}
+    current = PERIOD | {"first": "2026-12-21", "last": "2026-12-28"}
     token = login(client)
     control.add(BEN, "Ben", "Ben")
     control.save(BEN, "Ben", schedule(), "Ben")
     control.save(ANNA, "Anna", schedule(), "Anna")
     url = "/holiday/Anna"
-    assert client.post(url, data=holiday).status_code == 403
-    assert client.post(url, data=holiday | {"csrf": token}).status_code == 303
+    assert client.post(url, data=current).status_code == 403
+    for period in (MONDAY_OFF, current):
+        assert client.post(url, data=period | {"csrf": token}).status_code == 303
+    assert control.holiday("Anna") == HOLIDAY | {"periods": [current, MONDAY_OFF]}
     assert control.device(ANNA)["status"]["until"] == at("2026-12-24T23:30")
     assert control.device(BEN)["status"]["until"] == at("2026-12-24T23:00")
-    bad = client.post(url, data=holiday | {"csrf": token, "last": "2026-12-01"})
+    bad = client.post(url, data=current | {"csrf": token, "last": "2026-12-01"})
     assert bad.status_code == 400
-    assert control.holidays()["Anna"] == holiday
+    assert control.holiday("Anna")["periods"] == [current, MONDAY_OFF]
+    times = {"csrf": token, "action": "times", "stop": "23:45", "resume": "06:00"}
+    assert client.post(url, data=times).status_code == 303
+    assert control.device(ANNA)["status"]["until"] == at("2026-12-24T23:45")
+    assert client.post(url, data=times | {"stop": "9"}).status_code == 400
     assert client.get("/holiday/nobody").status_code == 404
-    client.post(url, data={"csrf": token, "action": "clear"})
+    client.post(url, data={"csrf": token, "action": "remove", "first": current["first"]})
+    assert control.holiday("Anna")["periods"] == [MONDAY_OFF]
     assert control.device(ANNA)["status"]["until"] == at("2026-12-24T23:00")
 
 

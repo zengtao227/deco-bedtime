@@ -80,10 +80,13 @@ def _describe(timestamp: float | None, zone: ZoneInfo) -> str:
     return f"{day} {moment:%H:%M}"
 
 
-def _current_holiday(holiday: dict | None, zone: ZoneInfo) -> dict | None:
-    """已经过完的假期不再显示。"""
-    today = datetime.now(zone).date().isoformat()
-    return holiday if holiday and holiday["last"] >= today else None
+def _upcoming(holiday: dict, today: str) -> list[dict]:
+    """正在放和以后的假期；已经过完的不再显示。"""
+    return [
+        item | {"year": item["first"][:4]}
+        for item in holiday["periods"]
+        if item["last"] >= today
+    ]
 
 
 def create_app(
@@ -118,6 +121,9 @@ def create_app(
         if not hmac.compare_digest(request.form.get("csrf", "").encode(), token.encode()):
             abort(403)
 
+    def today() -> str:
+        return datetime.now(control.zone).date().isoformat()
+
     def find(mac: str) -> dict:
         device = control.device(mac)
         if device is None:
@@ -149,7 +155,9 @@ def create_app(
             devices=devices,
             groups=groups,
             who=who,
-            holiday=_current_holiday(control.holidays().get(who), control.zone),
+            holiday=control.holiday(who),
+            next_holiday=next(iter(_upcoming(control.holiday(who), today())), None),
+            today=today(),
             has_holiday_page=who in people(),
         )
 
@@ -160,7 +168,8 @@ def create_app(
             "holiday.html",
             message,
             person=person,
-            holiday=_current_holiday(control.holidays().get(person), control.zone),
+            holiday=control.holiday(person),
+            periods=_upcoming(control.holiday(person), today()),
         )
 
     def people() -> list[str]:
@@ -256,17 +265,24 @@ def create_app(
         require_login_and_token()
         if person not in people():
             abort(404)
-        holiday = None
-        if request.form.get("action") != "clear":
-            holiday = {
-                key: request.form.get(key, "")
-                for key in ("first", "last", "stop", "resume")
-            }
+        form = request.form
         try:
-            control.save_holiday(person, holiday)
+            if form.get("action") == "times":
+                control.save_holiday_times(
+                    person, form.get("stop", ""), form.get("resume", "")
+                )
+            elif form.get("action") == "remove":
+                control.remove_holiday(person, form.get("first", ""))
+            else:
+                control.add_holiday(
+                    person,
+                    form.get("first", ""),
+                    form.get("last", ""),
+                    form.get("name", ""),
+                )
         except ValueError as error:
             return holiday_page(person, f"没有保存：{error}")
-        return redirect(url_for("pages.home"), 303)
+        return redirect(url_for("pages.holiday", person=person), 303)
 
     @pages.get("/device/<mac>")
     def device(mac: str):

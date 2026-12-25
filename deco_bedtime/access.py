@@ -39,6 +39,8 @@ DEFAULT_SCHEDULE: dict = {
     ],
 }
 
+DEFAULT_HOLIDAY: dict = {"stop": "23:30", "resume": "06:00", "periods": []}
+
 
 def validate_schedule(schedule: dict) -> None:
     if len(schedule["days"]) != 7:
@@ -55,14 +57,15 @@ def _validate_times(times: dict) -> None:
         raise ValueError("停用时间和恢复时间不能相同")
 
 
-def validate_holiday(holiday: dict) -> None:
+def _validate_period(period: dict) -> None:
     try:
-        first, last = (Date.fromisoformat(holiday[key]) for key in ("first", "last"))
+        first, last = (Date.fromisoformat(period[key]) for key in ("first", "last"))
     except ValueError:
         raise ValueError("请填好假期的第一天和最后一天") from None
     if first > last:
         raise ValueError("假期最后一天不能早于第一天")
-    _validate_times(holiday)
+    if len(period["name"]) > 20:
+        raise ValueError("假期名称最多 20 个字")
 
 
 def _windows(schedule: dict, now: float, zone: ZoneInfo) -> list[tuple[float, float]]:
@@ -92,7 +95,8 @@ def _holiday_times(holiday: dict | None, date: Date) -> dict | None:
     if holiday is None:
         return None
     morning = _end_date(holiday, date).isoformat()
-    return holiday if holiday["first"] <= morning <= holiday["last"] else None
+    on_holiday = any(p["first"] <= morning <= p["last"] for p in holiday["periods"])
+    return holiday if on_holiday else None
 
 
 def _timestamp(date: Date, clock: str, zone: ZoneInfo) -> float:
@@ -152,17 +156,36 @@ class AccessControl:
         self._failures: dict[str, int] = {}
 
     def holidays(self) -> dict[str, dict]:
-        """每个孩子最多一段假期，对他名下所有设备生效。"""
+        """每个孩子一套假期时间和多段假期，对他名下所有设备生效。"""
         return json.loads(get_setting(self.db_path, "holidays") or "{}")
 
-    def save_holiday(self, person: str, holiday: dict | None) -> None:
-        holidays = self.holidays()
-        holidays.pop(person, None)
-        if holiday is not None:
-            validate_holiday(holiday)
-            holidays[person] = holiday
+    def holiday(self, person: str) -> dict:
+        return self.holidays().get(person, DEFAULT_HOLIDAY)
+
+    def _save_holiday(self, person: str, holiday: dict) -> None:
+        holidays = self.holidays() | {person: holiday}
         set_setting(self.db_path, "holidays", json.dumps(holidays))
         self.wake.set()
+
+    def save_holiday_times(self, person: str, stop: str, resume: str) -> None:
+        times = {"stop": stop, "resume": resume}
+        _validate_times(times)
+        self._save_holiday(person, self.holiday(person) | times)
+
+    def add_holiday(self, person: str, first: str, last: str, name: str = "") -> None:
+        """第一天相同就算修改原来那段。"""
+        period = {"first": first, "last": last, "name": name.strip()}
+        _validate_period(period)
+        self._replace_period(person, first, [period])
+
+    def remove_holiday(self, person: str, first: str) -> None:
+        self._replace_period(person, first, [])
+
+    def _replace_period(self, person: str, first: str, new: list[dict]) -> None:
+        holiday = self.holiday(person)
+        kept = [item for item in holiday["periods"] if item["first"] != first]
+        periods = sorted(kept + new, key=lambda item: item["first"])
+        self._save_holiday(person, holiday | {"periods": periods})
 
     def _all_devices(self) -> list[dict]:
         holidays = self.holidays()

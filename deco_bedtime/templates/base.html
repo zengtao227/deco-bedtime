@@ -30,6 +30,15 @@ button.primary { width:100%; min-height:50px; background:var(--lamp); color:var(
 .holiday { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:0 0 6px; padding:0 14px; color:var(--muted); font-size:.92rem; }
 .holiday a { flex:none; padding:9px 0; }
 
+.times { display:grid; grid-template-columns:1fr 1fr auto; gap:10px; align-items:end; margin-bottom:12px; }
+.times .field { margin:0; }
+.year { margin-bottom:10px; padding:0 14px; background:var(--panel); border-radius:16px; }
+.year[open] { padding-bottom:10px; }
+.year summary { padding:12px 0; font-weight:700; cursor:pointer; }
+.year summary small { margin-left:8px; color:var(--muted); font-weight:400; }
+.period { display:grid; grid-template-columns:1fr auto auto; gap:12px; align-items:center; border-top:1px solid var(--line); }
+.period button { padding:8px 0; background:none; color:var(--muted); font-size:.92rem; font-weight:400; text-decoration:underline; text-underline-offset:4px; }
+
 .devices { list-style:none; margin:0; padding:0 14px; background:var(--panel); border-radius:16px; }
 .devices li { padding:12px 0 6px; }
 .devices li + li { border-top:1px solid var(--line); }

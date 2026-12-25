@@ -9,8 +9,8 @@
   {% endfor %}
 </nav>
 {% if has_holiday_page %}<p class="holiday">
-  {% if holiday %}<span>假期 {{ holiday.first[5:] }} 到 {{ holiday.last[5:] }}：{{ holiday.stop }} 停，{{ holiday.resume }} 恢复</span>{% else %}<span>现在用平时的时间</span>{% endif %}
-  <a href="{{ url_for('pages.holiday', person=who) }}">{{ "改假期" if holiday else "设假期" }}</a></p>{% endif %}
+  <span>{% if not next_holiday %}没有设假期{% elif next_holiday.first <= today %}{{ next_holiday.name or "假期" }}到 {{ next_holiday.last[5:] }}：{{ holiday.stop }} 到 {{ holiday.resume }} 断网{% else %}下次放假：{{ next_holiday.name }} {{ next_holiday.first[5:] }} 到 {{ next_holiday.last[5:] }}{% endif %}</span>
+  <a href="{{ url_for('pages.holiday', person=who) }}">假期</a></p>{% endif %}
 <ul class="devices">
   {% for device in groups[who] %}{% set status = device.status %}{% set until = describe(status.until) %}
   <li>
