@@ -47,7 +47,7 @@ class Worker:
             self._control.tick()
             self.last_check = time.monotonic()
         except Exception:
-            logger.exception("定时检查失败，稍后重试")
+            logger.exception("Schedule check failed, will retry")
 
     @property
     def healthy(self) -> bool:
@@ -61,7 +61,7 @@ def _alert(config: Config, text: str) -> None:
         send_telegram_message(config.telegram_bot_token, config.telegram_chat_id, text)
     except Exception as error:
         # 请求地址里带有 bot token，只记类型。
-        logger.error("Telegram 推送失败 exception_type=%s", type(error).__name__)
+        logger.error("Telegram message failed exception_type=%s", type(error).__name__)
 
 
 def main() -> None:
@@ -80,6 +80,7 @@ def main() -> None:
         alert=lambda text: _alert(config, text),
         zone=config.timezone,
         protected_macs=config.protected_macs,
+        language=config.default_language,
     )
     worker = Worker(control)
     threading.Thread(target=worker.run, daemon=True, name="bedtime").start()

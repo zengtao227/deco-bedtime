@@ -1,70 +1,96 @@
 # deco-bedtime
 
-Bedtime schedules for kids' devices on TP-Link Deco mesh Wi-Fi: per-weekday and holiday times, set from your phone, self-hosted, no subscription. The interface is in Chinese.
+**Choose when your kids' phones and tablets can use the Wi-Fi.** For homes with TP-Link Deco routers.
 
-给 TP-Link Deco 用的“上网时间”：按孩子、按星期几设定每台设备几点断网、几点恢复，在手机网页上操作，自己部署，不需要订阅。
+[中文说明](README.zh.md)
 
-## 能做什么
+You set the times on a web page on your phone, for example "Anna's tablet: off at 21:30, back on at 6:30". The Deco then blocks that device at night and lets it back on in the morning. Other devices keep working. It is free, and there is no subscription.
 
-- 每台设备周一到周日各设一个停用和恢复时间，可以跨过午夜
-- 按孩子设假期：一套假期时间，可以加很多段日期，过完自动回到平时
-- 立刻断网、立刻恢复、延长 30 分钟
-- 按孩子分组显示；可以“添加到主屏幕”，像 App 一样打开
+<img src="docs/screenshot-en.png" width="380" alt="The page on a phone: one tab per child, with a switch for each device">
 
-## 原理和限制
+## What it does
 
-到点用 Deco App 的通道（主路由 20001 端口的 SSH，TP-Link 账号登录）把设备的 Wi-Fi 地址（MAC）拉黑，到点再解除。在线设备列表从本地管理接口读。
+- Different times for each day of the week, for each device
+- Different times during school holidays; add as many holidays as you like
+- Buttons to turn a device off or on right now, or give 30 more minutes
+- One tab per child
+- English and Chinese; follows your browser, with a switch at the bottom of the page
 
-- 这是**非官方接口**，固件升级后可能失效。第一次用请在设备上亲自确认打不开网页。
-- 不用本地网页接口拉黑：实测它只把设备写进名单，设备仍能上网。
-- **恢复后，手机可能要手动点一下 Wi-Fi 才会重新连上**：实测安卓手机被拉黑后会把这个网络标成“已停用”。
-- TP-Link 账号登录被拒后，程序不再重试，以免锁住账号；改好后重启容器。
-- 只管家里的 Wi-Fi，不锁屏，也管不到手机流量和别人的热点。被断网的设备连家里局域网也用不了。
-- 认的是 MAC，不是 IP，**不需要做地址预留**。但要在设备的 Wi-Fi 设置里把“私有地址 / 随机 MAC”改成固定，地址一变就管不住了。
-- 停用期间服务如果坏了，设备会一直断着。这时用 Deco App 手动解除拉黑。
-- Deco 同一时间只认一个管理会话。本服务只在状态变化和打开“添加设备”页时登录，冲突时自动重试。
+## Will it work with my Deco?
 
-开发时用的是 Deco X50-5G，断网和解除已在手机上确认。其他型号没有试过。
+| | |
+|---|---|
+| Tested | Deco X50-5G, firmware 1.3.1 |
+| Other models | Not tested |
+| Will not work | Decos that do not answer on port 20001 |
 
-## 部署
+The program uses the same connection as the Deco app, on port 20001 of the main Deco. Some newer firmware has moved to a different connection on port 30001, which this program does not support. The author of another project [reports this for the BE85](https://github.com/leewsimpson/ha-deco-guard#notes-and-limits) from firmware 1.3.0.
 
-需要一台一直开着、和 Deco 在同一局域网的机器（NAS、树莓派等），装好 Docker。
+Check yours before you install, from a computer at home:
 
 ```bash
-cp .env.example .env    # 填好密码、时区、监听地址和 PROTECTED_MACS
+nc -vz <address of your main Deco> 20001
+```
+
+If the connection succeeds, it may work. If it is refused or times out, it will not.
+
+If you try it on another model, please open an issue and say whether it worked.
+
+## Good to know
+
+- **This is not a TP-Link product.** It uses an unofficial connection that a firmware update could break. The first time, check on the device itself that web pages really stop loading.
+- It does not unlock any paid Deco feature. It uses the normal "block device" function of the Deco, on a timer.
+- It only controls your home Wi-Fi. It does not lock the screen, and it cannot stop mobile data or someone else's hotspot.
+- A blocked device cannot reach anything on your home network either.
+- **After a block, some devices need a tap on the Wi-Fi name to reconnect.** This happened with an Android phone.
+- Set the "private" or "random" Wi-Fi address on the child's device to *fixed* for your network. If the address changes, the device is no longer recognised.
+- If the program stops during the night, blocked devices stay blocked. Unblock them in the Deco app.
+- If TP-Link rejects the login, the program stops trying so your account does not get locked. Fix the password and restart it.
+
+## Install
+
+You need a computer that is always on and on the same network as the Deco, such as a NAS or a Raspberry Pi, with Docker installed.
+
+```bash
+git clone https://github.com/zengtao227/deco-bedtime.git
+cd deco-bedtime
+cp .env.example .env    # fill in the passwords, time zone and addresses
 chmod 600 .env
 docker compose up -d --build
 ```
 
-然后用手机打开 `http://<机器的局域网地址>:8092/`，登录后点“添加设备”。新设备的定时默认关闭，设好时间再打开。
+Then open `http://<address of that computer>:8092/` on your phone, log in and tap "Add device". A new device starts with its schedule switched off. Set the times, then switch it on.
 
-`DECO_SSH_FINGERPRINT` 用下面的命令读取，填 `SHA256:` 后面那一段：
+Two settings in `.env` to take care of:
+
+- `PROTECTED_MACS`: the Wi-Fi or network address (MAC) of the computer running this program, so you cannot block it by mistake.
+- `DECO_SSH_FINGERPRINT`: lets the program check that it is talking to your Deco before it sends your password. Read it with this command and copy the part after `SHA256:`:
 
 ```bash
-ssh-keyscan -p 20001 <Deco 主路由的局域网地址> 2>/dev/null | ssh-keygen -lf -
+ssh-keyscan -p 20001 <address of your main Deco> 2>/dev/null | ssh-keygen -lf -
 ```
 
-`PROTECTED_MACS` 一定要填运行本服务的机器自己的 MAC，免得误把它断掉。
+### Using it away from home
 
-### 在外面使用
+Do not open the port to the internet. Use a private network such as [Tailscale Serve](https://tailscale.com/kb/1312/serve). Set `URL_PREFIX` if you only want to forward one path.
 
-不要把端口直接开放到互联网。可以用 [Tailscale Serve](https://tailscale.com/kb/1312/serve) 这类私人网络。只想转发一个子路径时，设置 `URL_PREFIX`。
+## Your passwords and data
 
-## 安全
+- The program needs your TP-Link account password and your Deco password. They stay in the `.env` file on your own computer and are only used to log in to your Deco.
+- Device names, addresses and times are stored only on your own computer.
+- The page has its own parent password. Wrong guesses make the next try wait, up to 30 seconds.
+- Inside your home the page uses plain HTTP, so the parent password is not encrypted on your network. Put it behind HTTPS if that matters to you.
+- Telegram messages about failures are optional and off by default.
 
-- 家长密码连续输错会拉长等待，最多 30 秒；所有修改都要登录并校验 CSRF 令牌
-- 局域网内默认是 HTTP，密码会明文经过家里的网络；介意的话放到 HTTPS 反向代理后面
-- 设备名称、地址和时间表只存在本机的 SQLite 里
-
-## 开发
+## Development
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest
 ```
 
-## 许可证
+Texts on the page are in `deco_bedtime/i18n.py`.
 
-[GPL-3.0-or-later](LICENSE)。App 通道的报文格式参考 [pydeco-tmp](https://github.com/mthsg/pydeco-tmp)（MIT）。依赖的 [tplinkrouterc6u](https://github.com/AlexandrErohin/TP-Link-Archer-C6U) 使用同一许可证。
+## License
 
-与 TP-Link 没有关联。
+[GPL-3.0-or-later](LICENSE). The message format of the app connection follows [pydeco-tmp](https://github.com/mthsg/pydeco-tmp) (MIT). [tplinkrouterc6u](https://github.com/AlexandrErohin/TP-Link-Archer-C6U) is used under the same license.

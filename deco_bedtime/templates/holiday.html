@@ -1,32 +1,32 @@
 {% extends "base.html" %}{% block body %}
 {% set url = url_for('pages.holiday', person=person) %}
-<header><h1>{{ person }} 的假期</h1><a href="{{ url_for('pages.home') }}">返回</a></header>
+<header><h1>{{ _("{person} 的假期", person=person) }}</h1><a href="{{ url_for('pages.home') }}">{{ _("返回") }}</a></header>
 {% if message %}<div class="message" role="alert">{{ message }}</div>{% endif %}
 <form method="post" action="{{ url }}" class="times">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label class="field">放假时晚上停用<input type="time" name="stop" value="{{ holiday.stop }}" required></label>
-  <label class="field">早上恢复<input type="time" name="resume" value="{{ holiday.resume }}" required></label>
-  <button name="action" value="times">保存</button>
+  <label class="field">{{ _("放假时晚上停用") }}<input type="time" name="stop" value="{{ holiday.stop }}" required></label>
+  <label class="field">{{ _("早上恢复") }}<input type="time" name="resume" value="{{ holiday.resume }}" required></label>
+  <button name="action" value="times">{{ _("保存") }}</button>
 </form>
 {% for year, items in periods|groupby("year") %}
-<details class="year" {{ "open" if loop.first }}><summary>{{ year }} 年<small>{{ items|length }} 段</small></summary>
+<details class="year" {{ "open" if loop.first }}><summary>{{ _("{year} 年", year=year) }}<small>{{ _("{count} 段", count=items|length) }}</small></summary>
   {% for item in items %}<form method="post" action="{{ url }}" class="period">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="first" value="{{ item.first }}">
-    <span>{{ item.name or "假期" }}</span>
-    <span class="muted">{{ item.first[5:] }}{% if item.last != item.first %} 到 {{ item.last[5:] }}{% endif %}</span>
-    <button name="action" value="remove" aria-label="删除 {{ item.name or "假期" }} {{ item.first }}">删除</button>
+    <span>{{ item.name or _("放假") }}</span>
+    <span class="muted">{% if item.last == item.first %}{{ item.first[5:] }}{% else %}{{ _("{first} 到 {last}", first=item.first[5:], last=item.last[5:]) }}{% endif %}</span>
+    <button name="action" value="remove" aria-label="{{ _("删除 {name} {first}", name=item.name or _("放假"), first=item.first) }}">{{ _("删除") }}</button>
   </form>{% endfor %}
 </details>{% endfor %}
-<details class="year" {{ "open" if not periods or message }}><summary>加一段假期</summary>
+<details class="year" {{ "open" if not periods or message }}><summary>{{ _("加一段假期") }}</summary>
   <form method="post" action="{{ url }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label class="field">名称<input type="text" name="name" maxlength="20"></label>
+    <label class="field">{{ _("名称") }}<input type="text" name="name" maxlength="20"></label>
     <div class="pair even">
-      <label class="field">第一天<input type="date" name="first" required></label>
-      <label class="field">最后一天<input type="date" name="last" required></label>
+      <label class="field">{{ _("第一天") }}<input type="date" name="first" required></label>
+      <label class="field">{{ _("最后一天") }}<input type="date" name="last" required></label>
     </div>
-    <button class="primary" name="action" value="add">添加</button>
+    <button class="primary" name="action" value="add">{{ _("添加") }}</button>
   </form>
 </details>
-<p class="muted">对 {{ person }} 的所有设备生效。最后一天的晚上按平时的时间，因为第二天要上学。</p>
+<p class="muted">{{ _("对 {person} 的所有设备生效。最后一天的晚上按平时的时间，因为第二天要上学。", person=person) }}</p>
 {% endblock %}

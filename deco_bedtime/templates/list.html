@@ -1,16 +1,16 @@
 {% extends "base.html" %}{% block body %}
-<header><h1>上网时间</h1><a href="{{ url_for('pages.add') }}">添加设备</a></header>
+<header><h1>{{ _("上网时间") }}</h1><a href="{{ url_for('pages.add') }}">{{ _("添加设备") }}</a></header>
 {% if message %}<div class="message" role="alert">{{ message }}</div>{% endif %}
 {% if groups %}
-<nav class="people" aria-label="选择孩子">
+<nav class="people" aria-label="{{ _("选择孩子") }}">
   {% for person, items in groups.items() %}{% set off = items|selectattr("status.wanted")|list|length %}
-  <a href="{{ url_for('pages.home', who=person) }}" {{ 'aria-current=page' if person == who }}>{{ person }}
-    <small>{% if off == 0 %}{{ items|length }} 台都能上网{% elif off == items|length %}{{ off }} 台都断网了{% else %}{{ off }} 台断网，{{ items|length - off }} 台能上网{% endif %}</small></a>
+  <a href="{{ url_for('pages.home', who=person) }}" {{ 'aria-current=page' if person == who }}>{{ person or _("其他") }}
+    <small>{% if off == 0 %}{{ _("{on} 台都能上网", on=items|length) }}{% elif off == items|length %}{{ _("{off} 台都断网了", off=off) }}{% else %}{{ _("{off} 台断网，{on} 台能上网", off=off, on=items|length - off) }}{% endif %}</small></a>
   {% endfor %}
 </nav>
 {% if has_holiday_page %}<p class="holiday">
-  <span>{% if not next_holiday %}没有设假期{% elif next_holiday.first <= today %}{{ next_holiday.name or "假期" }}到 {{ next_holiday.last[5:] }}：{{ holiday.stop }} 到 {{ holiday.resume }} 断网{% else %}下次放假：{{ next_holiday.name }} {{ next_holiday.first[5:] }} 到 {{ next_holiday.last[5:] }}{% endif %}</span>
-  <a href="{{ url_for('pages.holiday', person=who) }}">假期</a></p>{% endif %}
+  <span>{% if not next_holiday %}{{ _("没有设假期") }}{% elif next_holiday.first <= today %}{{ _("{name}到 {last}：{stop} 到 {resume} 断网", name=next_holiday.name or _("放假"), last=next_holiday.last[5:], stop=holiday.stop, resume=holiday.resume) }}{% else %}{{ _("下次放假：{name} {first} 到 {last}", name=next_holiday.name, first=next_holiday.first[5:], last=next_holiday.last[5:]) }}{% endif %}</span>
+  <a href="{{ url_for('pages.holiday', person=who) }}">{{ _("假期") }}</a></p>{% endif %}
 <ul class="devices">
   {% for device in groups[who] %}{% set status = device.status %}{% set until = describe(status.until) %}
   <li>
@@ -18,26 +18,26 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <div class="row">
         <div class="device"><strong>{{ device.name }}</strong>
-          {% if status.failed %}<p class="muted problem" role="status">{{ "断网" if status.wanted else "恢复" }}没成功，正在重试。着急请用 Deco App</p>
-          {% elif status.pending %}<p class="muted" role="status">正在{{ "断网" if status.wanted else "恢复" }}…</p>
-          {% else %}<p class="muted" role="status">{{ "已断网" if status.blocked else "能上网" }}，
-            {%- if until and status.override %}{{ until }} 起按时间表
-            {%- elif until %}{{ until }} {{ "恢复" if status.blocked else "断网" }}
-            {%- elif status.blocked %}要你手动打开
-            {%- else %}定时没开{% endif %}</p>{% endif %}
+          {% if status.failed %}<p class="muted problem" role="status">{{ _("断网没成功，正在重试。着急请用 Deco App") if status.wanted else _("恢复没成功，正在重试。着急请用 Deco App") }}</p>
+          {% elif status.pending %}<p class="muted" role="status">{{ _("正在断网…") if status.wanted else _("正在恢复…") }}</p>
+          {% else %}<p class="muted" role="status">
+            {%- if until and status.override %}{{ _("已断网，{when} 起按时间表", when=until) if status.blocked else _("能上网，{when} 起按时间表", when=until) }}
+            {%- elif until %}{{ _("已断网，{when} 恢复", when=until) if status.blocked else _("能上网，{when} 断网", when=until) }}
+            {%- elif status.blocked %}{{ _("已断网，要你手动打开") }}
+            {%- else %}{{ _("能上网，定时没开") }}{% endif %}</p>{% endif %}
         </div>
         <button class="switch" name="action" value="{{ 'allow' if status.wanted else 'block' }}" role="switch"
-          aria-checked="{{ 'false' if status.wanted else 'true' }}" aria-label="{{ device.name }} 上网"></button>
+          aria-checked="{{ 'false' if status.wanted else 'true' }}" aria-label="{{ _("{name} 上网", name=device.name) }}"></button>
       </div>
       <div class="more">
-        <a href="{{ url_for('pages.device', mac=device.mac) }}">改时间和名称</a>
-        {% if device.schedule.enabled and not (status.override and status.override.block) %}<button name="action" value="extend">延长 30 分钟</button>{% endif %}
+        <a href="{{ url_for('pages.device', mac=device.mac) }}">{{ _("改时间和名称") }}</a>
+        {% if device.schedule.enabled and not (status.override and status.override.block) %}<button name="action" value="extend">{{ _("延长 30 分钟") }}</button>{% endif %}
       </div>
     </form>
   </li>
   {% endfor %}
 </ul>
-{% else %}<p>还没有设备。先<a href="{{ url_for('pages.add') }}">添加一台</a>。</p>{% endif %}
+{% else %}<p>{{ _("还没有设备。") }} <a href="{{ url_for('pages.add') }}">{{ _("添加一台") }}</a></p>{% endif %}
 <script>
 const shown = { {%- for d in devices %}{{ d.mac|tojson }}: {{ {"blocked": d.status.blocked, "pending": d.status.pending, "failed": d.status.failed}|tojson }},{% endfor -%} };
 const pending = Object.values(shown).some(state => state.pending);

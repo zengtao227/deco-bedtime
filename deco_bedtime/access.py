@@ -13,6 +13,7 @@ from datetime import date as Date
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from deco_bedtime.i18n import translate
 from deco_bedtime.storage import (
     add_managed_device,
     delete_removed_device,
@@ -145,12 +146,14 @@ class AccessControl:
         zone: ZoneInfo,
         protected_macs: frozenset[str] = frozenset(),
         clock: Callable[[], float] = time.time,
+        language: str = "en",
     ) -> None:
         self.db_path = db_path
         self.wake = threading.Event()
         self._set_blocked = set_blocked
         self._alert = alert
         self.zone = zone
+        self.language = language
         self._protected_macs = protected_macs
         self._clock = clock
         self._failures: dict[str, int] = {}
@@ -325,7 +328,7 @@ class AccessControl:
             delete_removed_device(self.db_path, mac)
 
     def _send(self, mac: str, name: str, wanted: bool) -> bool:
-        action = "断网" if wanted else "恢复上网"
+        action = "block" if wanted else "unblock"
         try:
             self._set_blocked(mac, name, wanted)
         except Exception as error:
@@ -333,20 +336,24 @@ class AccessControl:
             self._failures[mac] = failures
             # 异常消息可能带有登录令牌，只记类型。
             logger.error(
-                "%s %s失败 failures=%d exception_type=%s",
+                "%s %s failed failures=%d exception_type=%s",
                 mac,
                 action,
                 failures,
                 type(error).__name__,
             )
             if failures == ALERT_AFTER_FAILURES:
+                text = (
+                    "[上网时间] {name} 断网连续失败 {failures} 次，程序会继续重试。着急的话请在 Deco App 里手动操作。"
+                    if wanted
+                    else "[上网时间] {name} 恢复上网连续失败 {failures} 次，程序会继续重试。着急的话请在 Deco App 里手动操作。"
+                )
                 self._alert(
-                    f"[上网时间] {name} {action}连续失败 {failures} 次，程序会继续重试。"
-                    "着急的话请在 Deco App 里手动操作。"
+                    translate(self.language, text, name=name, failures=failures)
                 )
             return False
         update_managed_device(self.db_path, mac, "applied", int(wanted))
-        logger.info("%s 已%s", mac, action)
+        logger.info("%s %s done", mac, action)
         return True
 
 

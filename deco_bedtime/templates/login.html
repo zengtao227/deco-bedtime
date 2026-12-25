@@ -1,9 +1,9 @@
 {% extends "base.html" %}{% block body %}
-<header><h1>上网时间</h1></header>
+<header><h1>{{ _("上网时间") }}</h1></header>
 {% if message %}<div class="message" role="alert">{{ message }}</div>{% endif %}
 <form method="post" action="{{ url_for('pages.login') }}">
-  <label class="field">家长密码
+  <label class="field">{{ _("家长密码") }}
     <input name="password" type="password" autocomplete="current-password" required autofocus></label>
-  <button class="primary">登录</button>
+  <button class="primary">{{ _("登录") }}</button>
 </form>
 {% endblock %}

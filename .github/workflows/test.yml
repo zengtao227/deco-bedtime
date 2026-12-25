@@ -24,6 +24,6 @@ jobs:
           docker compose up -d --build
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:8092/health && break; sleep 1; done
           curl -fsS http://127.0.0.1:8092/health
-          curl -fsS http://127.0.0.1:8092/kids | grep -q 家长密码
+          curl -fsS http://127.0.0.1:8092/kids | grep -q 'Parent password'
           curl -fsS -o /dev/null http://127.0.0.1:8092/kids/icon-192.png
           docker compose logs

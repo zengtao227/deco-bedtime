@@ -1,21 +1,21 @@
 {% extends "base.html" %}{% block body %}
-<header><h1>添加设备</h1><a href="{{ url_for('pages.home') }}">返回</a></header>
+<header><h1>{{ _("添加设备") }}</h1><a href="{{ url_for('pages.home') }}">{{ _("返回") }}</a></header>
 {% if message %}<div class="message" role="alert">{{ message }}</div>{% endif %}
 <form method="post" action="{{ url_for('pages.add') }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label class="field">现在连着 Wi-Fi 的设备
+  <label class="field">{{ _("现在连着 Wi-Fi 的设备") }}
     <select name="mac" required>
-      <option value="">请选择</option>
-      {% for item in candidates %}<option value="{{ item.mac }}">{{ item.name }}（{{ item.mac }}）</option>{% endfor %}
+      <option value="">{{ _("请选择") }}</option>
+      {% for item in candidates %}<option value="{{ item.mac }}">{{ item.name }} ({{ item.mac }})</option>{% endfor %}
     </select></label>
   <div class="pair">
-    <label class="field">设备名称
+    <label class="field">{{ _("设备名称") }}
       <input type="text" name="name" maxlength="40" required></label>
-    <label class="field">属于谁
-      <input type="text" name="person" value="{{ "" if who == "其他" else who }}" maxlength="20" list="people"></label>
+    <label class="field">{{ _("属于谁") }}
+      <input type="text" name="person" value="{{ who }}" maxlength="20" list="people"></label>
   </div>
   <datalist id="people">{% for person in people %}<option value="{{ person }}">{% endfor %}</datalist>
-  <button class="primary">添加</button>
-  <p class="muted">列表里没有的话，先让那台设备连上家里 Wi-Fi，再刷新这一页。添加后定时是关着的，设好时间再打开。先把设备上家里 Wi-Fi 的“私有地址”设成固定，不然地址一变就管不住了。</p>
+  <button class="primary">{{ _("添加") }}</button>
+  <p class="muted">{{ _("列表里没有的话，先让那台设备连上家里 Wi-Fi，再刷新这一页。添加后定时是关着的，设好时间再打开。先把设备上家里 Wi-Fi 的“私有地址”设成固定，不然地址一变就管不住了。") }}</p>
 </form>
 {% endblock %}

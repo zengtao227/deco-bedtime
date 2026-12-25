@@ -25,6 +25,7 @@ from flask import (
 )
 
 from deco_bedtime.access import AccessControl
+from deco_bedtime.i18n import LANGUAGES, translate
 from deco_bedtime.storage import get_setting, set_setting
 
 DAY_NAMES = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
@@ -70,14 +71,14 @@ def _secret_key(db_path: str) -> str:
     return key
 
 
-def _describe(timestamp: float | None, zone: ZoneInfo) -> str:
+def _describe(timestamp: float | None, zone: ZoneInfo, _: Callable[..., str]) -> str:
     if timestamp is None:
         return ""
     moment = datetime.fromtimestamp(timestamp, zone)
     today = datetime.now(zone).date()
     names = {today: "今天", today + timedelta(days=1): "明天"}
     day = names.get(moment.date(), DAY_NAMES[moment.weekday()])
-    return f"{day} {moment:%H:%M}"
+    return f"{_(day)} {moment:%H:%M}"
 
 
 def _upcoming(holiday: dict, today: str) -> list[dict]:
@@ -111,6 +112,19 @@ def create_app(
     ).hexdigest()
     throttle = LoginThrottle()
 
+    def language() -> str:
+        """手动选过的优先，否则跟浏览器走。"""
+        return session.get("language") or request.accept_languages.best_match(
+            LANGUAGES, control.language
+        )
+
+    def _(text: str, **values: object) -> str:
+        return translate(language(), text, **values)
+
+    @app.context_processor
+    def language_values() -> dict:
+        return {"_": _, "language": language()}
+
     def logged_in() -> bool:
         return hmac.compare_digest(str(session.get("login", "")), login_mark)
 
@@ -135,7 +149,7 @@ def create_app(
             template,
             csrf=session["csrf"],
             message=message,
-            describe=lambda moment: _describe(moment, control.zone),
+            describe=lambda moment: _describe(moment, control.zone, _),
             **values,
         )
         return html, 400 if message else 200
@@ -144,8 +158,8 @@ def create_app(
         devices = control.devices()
         groups: dict[str, list[dict]] = {}
         for device in sorted(devices, key=lambda item: item["person"] == ""):
-            groups.setdefault(device["person"] or "其他", []).append(device)
-        who = request.args.get("who") or session.get("who")
+            groups.setdefault(device["person"], []).append(device)
+        who = request.args.get("who", session.get("who"))
         if who not in groups:
             who = next(iter(groups), "")
         session["who"] = who
@@ -189,9 +203,9 @@ def create_app(
             candidates = control.candidates(online_devices())
         except Exception as error:
             # 异常消息可能带有登录令牌，只记类型。
-            logger.error("读取在线设备失败 exception_type=%s", type(error).__name__)
+            logger.error("Could not read online devices exception_type=%s", type(error).__name__)
             candidates = []
-            message = message or "没连上 Deco，稍等几秒再打开这一页"
+            message = message or _("没连上 Deco，稍等几秒再打开这一页")
         return render(
             "add.html",
             message,
@@ -217,15 +231,24 @@ def create_app(
     def login():
         result = throttle.attempt(request.form.get("password", ""), password)
         if result:
+            chosen = session.get("language")
             session.clear()
+            if chosen:
+                session["language"] = chosen
             session.permanent = True
             session["login"] = login_mark
             session["csrf"] = secrets.token_hex(16)
             return redirect(url_for("pages.home"), 303)
-        message = "输错次数较多，请等半分钟再试" if result is None else "密码不对"
+        message = _("输错次数较多，请等半分钟再试") if result is None else _("密码不对")
         return render_template("login.html", message=message), (
             429 if result is None else 401
         )
+
+    @pages.get("/language/<any(en, zh):code>")
+    def language_choice(code: str):
+        session.permanent = True
+        session["language"] = code
+        return redirect(url_for("pages.home"), 303)
 
     @pages.get("/status")
     def status():
@@ -253,7 +276,7 @@ def create_app(
                 mac, request.form.get("name", ""), request.form.get("person", "")
             )
         except ValueError as error:
-            return add_page(str(error))
+            return add_page(_(str(error)))
         return redirect(url_for("pages.device", mac=mac), 303)
 
     @pages.get("/holiday/<person>")
@@ -281,7 +304,7 @@ def create_app(
                     form.get("name", ""),
                 )
         except ValueError as error:
-            return holiday_page(person, f"没有保存：{error}")
+            return holiday_page(person, _("没有保存：{reason}", reason=_(str(error))))
         return redirect(url_for("pages.holiday", person=person), 303)
 
     @pages.get("/device/<mac>")
@@ -302,7 +325,7 @@ def create_app(
         try:
             action(find(mac))
         except ValueError as error:
-            return list_page(str(error))
+            return list_page(_(str(error)))
         return redirect(url_for("pages.home"), 303)
 
     @pages.post("/device/<mac>/save")
@@ -326,7 +349,7 @@ def create_app(
                 mac, form.get("name", ""), schedule, form.get("person", "")
             )
         except ValueError as error:
-            return device_page(mac, f"没有保存：{error}")
+            return device_page(mac, _("没有保存：{reason}", reason=_(str(error))))
         return redirect(url_for("pages.home"), 303)
 
     @pages.post("/device/<mac>/remove")
@@ -340,8 +363,8 @@ def create_app(
     def manifest():
         return jsonify(
             {
-                "name": "上网时间",
-                "short_name": "上网时间",
+                "name": _("上网时间"),
+                "short_name": _("上网时间"),
                 "start_url": url_for("pages.home"),
                 "scope": url_for("pages.home"),
                 "display": "standalone",

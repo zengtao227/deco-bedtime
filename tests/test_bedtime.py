@@ -193,7 +193,7 @@ def login(client):
 
 def test_everything_needs_login(web):
     client, control = web
-    assert "家长密码" in client.get("/").text
+    assert "Parent password" in client.get("/").text
     assert client.get("/status").status_code == 403
     assert client.post(f"/device/{ANNA}/action", data={"action": "block"}).status_code == 403
     assert client.post(f"/device/{ANNA}/save", data={}).status_code == 403
@@ -221,7 +221,7 @@ def test_password_change_invalidates_old_login(web):
     app = create_app(control, lambda: ONLINE, "new-password")
     other = app.test_client()
     other.set_cookie("session", cookie.value)
-    assert "家长密码" in other.get("/").text
+    assert "Parent password" in other.get("/").text
 
 
 def test_schedule_form_saves_and_rejects_bad_time(web):
@@ -232,7 +232,7 @@ def test_schedule_form_saves_and_rejects_bad_time(web):
     assert client.post(f"/device/{ANNA}/save", data=form).status_code == 303
     assert control.device(ANNA)["schedule"]["enabled"] and control.device(ANNA)["schedule"]["days"][0]["stop"] == "22:30"
     bad = client.post(f"/device/{ANNA}/save", data=form | {"stop3": "25:00"})
-    assert bad.status_code == 400 and "没有保存" in bad.text
+    assert bad.status_code == 400 and "Not saved" in bad.text
     assert control.device(ANNA)["schedule"]["days"][3]["stop"] == "22:30"
 
 
@@ -371,7 +371,7 @@ def test_add_page_explains_when_router_is_unreachable(setup):
     client = create_app(setup[0], broken, "right-password").test_client()
     login(client)
     text = client.get("/add").text
-    assert "没连上 Deco" in text and "secret-token" not in text
+    assert "Could not reach the Deco" in text and "secret-token" not in text
 
 
 def test_worker_survives_errors_and_reports_stale():
